@@ -1,0 +1,12 @@
+[project]
+name = "geotagkit-panoramax"
+version = "0.1.0"
+description = "Adds GPS details to images and then uploads them to Panoramax."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "gpxpy>=1.6",
+]
+
+[project.scripts]
+geotagkit = "geotagkit.cli:main"
