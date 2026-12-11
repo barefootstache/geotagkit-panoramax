@@ -59,6 +59,38 @@ def _parse_offset(raw: str | None) -> int | None:
         return None
 
 
+def write_tags(
+    path: Path,
+    lat: float,
+    lon: float,
+    bearing: float | None = None,
+    utc: float | None = None,
+    offset_min: int | None = None,
+    exiftool: str = "exiftool",
+) -> None:
+    """Write GPS (and optionally capture time) tags to a single image in place."""
+    args = [
+        f"-GPSLatitude={lat}",
+        f"-GPSLongitude={lon}",
+        f"-GPSLatitudeRef={('S' if lat < 0 else 'N')}",
+        f"-GPSLongitudeRef={('W' if lon < 0 else 'E')}",
+    ]
+    if bearing is not None:
+        args.append(f"-GPSImgDirection={bearing}")
+        args.append("-GPSImgDirectionRef=T")
+    if utc is not None and offset_min is not None:
+        local = datetime.fromtimestamp(utc, timezone.utc) + timedelta(minutes=offset_min)
+        args.append(f"-DateTimeOriginal={local.strftime('%Y:%m:%d %H:%M:%S')}")
+        args.append(f"-SubSecTimeOriginal={local.microsecond:06d}")
+        sign = "+" if offset_min >= 0 else "-"
+        hh, mm = divmod(abs(offset_min), 60)
+        args.append(f"-OffsetTimeOriginal={sign}{hh:02d}:{mm:02d}")
+    args.extend(["-overwrite_original", "--", str(path)])
+    out = subprocess.run([exiftool, *args], capture_output=True, text=True, check=False)
+    if out.returncode != 0:
+        raise RuntimeError(f"exiftool failed on {path}: {out.stderr.strip()}")
+
+
 def read_batch(paths: list[Path], exiftool: str = "exiftool") -> list[Photo]:
     cmd = [exiftool, "-json", "-n", "-q", "-q", *TAGS, "--", *map(str, paths)]
     out = subprocess.run(cmd, capture_output=True, text=True, check=False)

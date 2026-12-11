@@ -1,7 +1,10 @@
 # report.py
 import csv
 import json
-from .match import Match
+from pathlib import Path
+
+from .exif import Photo
+from .match import Match, Status
 
 COLS = ["path", "status", "utc", "lat", "lon", "bearing", "gap_s", "step_m", "note"]
 
@@ -24,6 +27,29 @@ def write_csv(matches: list[Match], dest: str) -> None:
                     m.photo.note,
                 ]
             )
+
+
+def read_csv_matches(src: str, ok_only: bool = True) -> list[Match]:
+    """Re-hydrate rows from a matches.csv produced by `scan`."""
+    out: list[Match] = []
+    with open(src, newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            status = Status(row["status"])
+            if ok_only and status is not Status.OK:
+                continue
+            utc = float(row["utc"]) if row.get("utc") else None
+            out.append(
+                Match(
+                    photo=Photo(path=Path(row["path"]), sha="", utc=utc),
+                    status=status,
+                    lat=float(row["lat"]) if row.get("lat") else None,
+                    lon=float(row["lon"]) if row.get("lon") else None,
+                    bearing=float(row["bearing"]) if row.get("bearing") else None,
+                    gap_s=float(row["gap_s"]) if row.get("gap_s") else None,
+                    step_m=float(row["step_m"]) if row.get("step_m") else None,
+                )
+            )
+    return out
 
 
 def write_geojson(matches: list[Match], dest: str) -> None:

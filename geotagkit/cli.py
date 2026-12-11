@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import shutil
 import sys
 from collections import Counter
 from pathlib import Path
 
-from .exif import iter_images, read_batch
+from .exif import iter_images, read_batch, write_tags
 from .gpx import load_track
 from .match import match_all
-from .report import write_csv, write_geojson
+from .report import read_csv_matches, write_csv, write_geojson
 
 
 def infer_offset(photos, track, span=14 * 3600, coarse=900) -> int:
@@ -28,6 +29,56 @@ def infer_offset(photos, track, span=14 * 3600, coarse=900) -> int:
     return best
 
 
+def sync_matches(a) -> int:
+    if not a.matches.is_file():
+        print(f"no matches file: {a.matches}", file=sys.stderr)
+        return 1
+
+    matches = read_csv_matches(str(a.matches))
+    if not matches:
+        print("no OK rows in matches file", file=sys.stderr)
+        return 1
+
+    a.dest.mkdir(parents=True, exist_ok=True)
+    written, failed = 0, 0
+    for m in matches:
+        src = m.photo.path
+        if not src.is_file():
+            print(f"missing: {src}", file=sys.stderr)
+            failed += 1
+            continue
+        if m.lat is None or m.lon is None:
+            print(f"no coordinates: {src}", file=sys.stderr)
+            failed += 1
+            continue
+        dest = a.dest / f"{src.stem}_ready{src.suffix}"
+        shutil.copy2(src, dest)
+        offset_min = 0
+        if m.photo.utc is not None:
+            offset_min = round(src.stat().st_mtime - m.photo.utc) // 60
+        try:
+            write_tags(
+                dest,
+                m.lat,
+                m.lon,
+                m.bearing,
+                m.photo.utc,
+                offset_min,
+                a.exiftool,
+            )
+        except RuntimeError as exc:
+            print(exc, file=sys.stderr)
+            failed += 1
+            continue
+        written += 1
+
+    print(f"written: {written} -> {a.dest}", file=sys.stderr)
+    if failed:
+        print(f"failed: {failed}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="geotagkit")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -43,7 +94,20 @@ def main(argv=None) -> int:
     scan.add_argument("--keep-existing", action="store_true")
     scan.add_argument("--exiftool", default="exiftool")
 
+    sync = sub.add_parser("sync", help="copy OK matches to a photos dir and write EXIF")
+    sync.add_argument("matches", type=Path, help="matches.csv from `scan`")
+    sync.add_argument(
+        "dest",
+        type=Path,
+        nargs="?",
+        default=Path("photos"),
+        help="output directory (default: ./photos)",
+    )
+    sync.add_argument("--exiftool", default="exiftool")
+
     a = ap.parse_args(argv)
+    if a.cmd == "sync":
+        return sync_matches(a)
     if a.cmd != "scan":
         return 1
 
