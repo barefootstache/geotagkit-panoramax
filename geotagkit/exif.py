@@ -87,7 +87,12 @@ def read_batch(paths: list[Path], exiftool: str = "exiftool") -> list[Photo]:
             continue
 
         sub = row.get("SubSecTimeOriginal")
-        frac = float(f"0.{sub}") if sub and sub.isdigit() else 0.0
+        if isinstance(sub, (int, float)):
+            frac = float(sub) / 10 ** len(str(int(sub)))
+        elif sub and str(sub).isdigit():
+            frac = float(f"0.{sub}")
+        else:
+            frac = 0.0
         epoch = calendar.timegm(naive.timetuple()) + frac
 
         photo.offset_min = _parse_offset(row.get("OffsetTimeOriginal"))
