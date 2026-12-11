@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "gpxpy>=1.6",
+    "panoramax-cli>=1.4.2",
 ]
 
 [project.scripts]
